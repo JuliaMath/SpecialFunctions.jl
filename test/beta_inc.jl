@@ -235,6 +235,16 @@
         @test beta_inc(0.1, 4000, 0.2) == (1.0, 0.0)
         @test beta_inc(4000, 0.1, 0.2) == (0.0, 1.0)
     end
+
+    @testset "Issue 560. No allocations" begin
+        allocated(a, b, x) = (beta_inc(a, b, x); @allocated beta_inc(a, b, x))
+        # beta_inc_asymptotic_asymmetric
+        @test allocated(2.0, 10.0, 0.2) == 0
+        @test allocated(400.0, 0.5, 0.995) == 0
+        # beta_inc_asymptotic_symmetric
+        @test allocated(150.0, 160.0, 0.48) == 0
+        @test allocated(500.0, 480.0, 0.51) == 0
+    end
 end
 
 @testset "inverse of incomplete beta" begin
@@ -306,6 +316,12 @@ end
         @test beta_inc(2.0, 1.0, beta_inc_inv(2.0, 1.0, y, 1.0)[1])[1] ≈ y
         # See https://github.com/JuliaStats/GLM.jl/issues/538#issuecomment-1603447448
         @test isequal(beta_inc(6.0, 112.5, NaN), (NaN, NaN))
+    end
+
+    @testset "Issue 560. No allocations" begin
+        allocated(a, b, p, q) = (beta_inc_inv(a, b, p, q); @allocated beta_inc_inv(a, b, p, q))
+        @test allocated(2.0, 10.0, 0.6, 0.4) == 0
+        @test allocated(150.0, 160.0, 0.4, 0.6) == 0
     end
 
     @testset "StatsFuns#145" begin
