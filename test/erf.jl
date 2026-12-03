@@ -127,8 +127,9 @@
         @test erfcx(BigFloat(-Inf)) == Inf
 
         # accuracy at full working precision on both sides of the series cutoff,
-        # including inputs whose square is inexact; reference: exp(x^2)*erfc(x) at 2048 bits
-        for p in (24, 53, 256, 1000), s in (-5.5, 0, 0.3, 3.1, 15.7, 16.4, 31.6, 33.0, 300, 9.4e4)
+        # including inputs whose square is inexact; reference: exp(x^2)*erfc(x) at 2048 bits,
+        # with x small enough that exp(x^2) fits MPFR's exponent range on all platforms
+        for p in (24, 53, 256, 1000), s in (-5.5, 0, 0.3, 3.1, 15.7, 16.4, 31.6, 33.0, 300)
             setprecision(BigFloat, p) do
                 x = BigFloat(s) * (1 + BigFloat(π)/97)
                 ref = setprecision(BigFloat, 2048) do
@@ -138,12 +139,16 @@
             end
         end
 
-        # issues #363, #583: no overflow with the MPFR exponent range used when `long` is 32 bits
+        # issues #363, #583: no overflow with the MPFR exponent range used when `long` is 32 bits;
+        # reference values are exp(x^2)*erfc(x) computed at 2048 bits with a 64-bit `long`
         let emin = Base.MPFR.get_emin(), emax = Base.MPFR.get_emax()
             xs = big.([27000, 27282, 27500, 32768])
-            refs = setprecision(BigFloat, 2048) do
-                map(x -> exp(x^2) * erfc(x), xs)
-            end
+            refs = [
+                big"2.0895910487436851190962441350692837435035204639386583657814095192737412056400088370053056640484839857e-5",
+                big"2.0679920209982892675176169426598779796080888413198455239834977037701622702684590076938728744623094733e-5",
+                big"2.0515984842717759316730701109464863158861240425821978022592057211242131964902495893703221407930065967e-5",
+                big"1.7217699685212250962970925651941876580317199957750364324250844143205014985547241350424918402890273905e-5",
+            ]
             vals = try
                 Base.MPFR.set_emin!(1 - 2^30)
                 Base.MPFR.set_emax!(2^30 - 1)
