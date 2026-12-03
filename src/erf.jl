@@ -51,18 +51,24 @@ faddeeva(x::Real) = faddeeva(complex(x))
 # MPFR has an open TODO item for this function
 # until then, we use [DLMF 7.12.1](https://dlmf.nist.gov/7.12.1) for the tail
 function _erfcx(x::BigFloat)
-    if x <= (Clong == Int32 ? 0x1p15 : 0x1p30)
-        # any larger gives internal overflow
-        return exp(x^2)*erfc(x)
-    elseif !isfinite(x)
-        return 1/x
+    isnan(x) && return BigFloat(NaN)
+    isinf(x) && return x > 0 ? BigFloat(0) : BigFloat(Inf)
+    p = precision(BigFloat)
+    # The asymptotic series reaches precision `p` once x^2 exceeds about (p + 2)*log(2).
+    # Switching to it at x^2 = p + 16 keeps exp(x^2) far from MPFR's exponent limits,
+    # including the ±2^30 range used when `long` is 32 bits (issues #363, #583).
+    if x <= sqrt(p + 16)
+        # The relative rounding error in x^2 is multiplied by x^2 in exp(x^2);
+        # guard bits cover that loss. For x < -2^64, exp(x^2) overflows anyway.
+        guard = 8 + 2 * (iszero(x) ? 0 : clamp(exponent(x), 0, 64))
+        y = setprecision(BigFloat, p + guard) do
+            exp(x^2) * erfc(x)
+        end
+        return BigFloat(y; precision = p)
     else
-        # asymptotic series
-        # starts to diverge at iteration i = 2^30 or 2^60
-        # final term will be < Γ(2*i+1)/(2^i * Γ(i+1)) / (2^(i+1))
-        # so good to (lgamma(2*i+1) - lgamma(i+1))/log(2) - 2*i - 1
-        #            ≈ 3.07e10 or 6.75e19 bits
-        # which is larger than the memory of the respective machines
+        # asymptotic series, DLMF 7.12.1
+        # The terms decrease while 2k+1 < 2x^2, and the smallest one is about
+        # sqrt(2)*exp(-x^2) < 2^-(p+1) since x^2 > p + 16.
         ϵ = eps(BigFloat)/4
         v = 1/(2*x*x)
         k = 1
