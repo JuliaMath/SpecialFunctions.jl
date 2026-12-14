@@ -33,13 +33,17 @@ function _digamma(z::ComplexOrReal{Float64})
         ψ = zero(z)
     end
     X = 8
-    if x < X
+    # After reflection, |arg(z)| <= π/2. Use the asymptotic expansion
+    # directly for |z| >= X, even when the real part is small.
+    if x < X && (z isa Real || (abs(imag(z)) < X && abs2(z) < X^2))
         # shift using recurrence formula
         n = X - floor(Int,x)
         for ν = 1:n-1
-            ψ -= inv(z + ν)
+            w = z + ν
+            # 1 <= abs(w) < 12 here, so abs2(w) cannot overflow or underflow.
+            ψ -= w isa Real ? inv(w) : conj(w) * inv(abs2(w))
         end
-        ψ -= inv(z)
+        ψ -= inv(z)  # z itself can be arbitrarily close to zero
         z += n
     end
     t = inv(z)

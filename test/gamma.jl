@@ -25,6 +25,17 @@
             @test digamma(convert(elty, 5)) ≈ convert(elty, 25/12 - γ)
             @test digamma(convert(elty, 10)) ≈ convert(elty, 7129/2520 - γ)
         end
+
+        # Complex arguments on both sides of |z| = 8, after reflection,
+        # and near the pole at zero. Reference values from mpmath (80 digits).
+        for (z, ref) in ((0.25 + 7.99im, 2.078027479644365 + 1.6021162222685703im),
+                         (0.25 + 8im, 2.0792786697710612 + 1.6020769952008127im),
+                         (0.25 + 100im, 4.605169144316867 + 1.573296342420385im),
+                         (-0.25 + 2im, 0.752062937569708 + 1.9359512152134497im),
+                         (1e-200 + 1e-200im, -5e199 + 5e199im))
+            @test digamma(z) ≈ ref rtol=4e-15
+            @test digamma(conj(z)) ≈ conj(ref) rtol=4e-15
+        end
     end
 
     @testset "trigamma" begin
