@@ -18,7 +18,7 @@ for f in (:erf, :erfc)
 
         function $internalf(x::BigFloat)
             z = BigFloat()
-            ccall(($mpfrf, :libmpfr), Int32, (Ref{BigFloat}, Ref{BigFloat}, Int32), z, x, ROUNDING_MODE[])
+            ccall(($mpfrf, Base.MPFR.libmpfr), Int32, (Ref{BigFloat}, Ref{BigFloat}, Int32), z, x, ROUNDING_MODE[])
             return z
         end
     end
@@ -51,18 +51,24 @@ faddeeva(x::Real) = faddeeva(complex(x))
 # MPFR has an open TODO item for this function
 # until then, we use [DLMF 7.12.1](https://dlmf.nist.gov/7.12.1) for the tail
 function _erfcx(x::BigFloat)
-    if x <= (Clong == Int32 ? 0x1p15 : 0x1p30)
-        # any larger gives internal overflow
-        return exp(x^2)*erfc(x)
-    elseif !isfinite(x)
-        return 1/x
+    isnan(x) && return BigFloat(NaN)
+    isinf(x) && return x > 0 ? BigFloat(0) : BigFloat(Inf)
+    p = precision(BigFloat)
+    # The asymptotic series reaches precision `p` once x^2 exceeds about (p + 2)*log(2).
+    # Switching to it at x^2 = p + 16 keeps exp(x^2) far from MPFR's exponent limits,
+    # including the ±2^30 range used when `long` is 32 bits (issues #363, #583).
+    if x <= sqrt(p + 16)
+        # The relative rounding error in x^2 is multiplied by x^2 in exp(x^2);
+        # guard bits cover that loss. For x < -2^64, exp(x^2) overflows anyway.
+        guard = 8 + 2 * (iszero(x) ? 0 : clamp(exponent(x), 0, 64))
+        y = setprecision(BigFloat, p + guard) do
+            exp(x^2) * erfc(x)
+        end
+        return BigFloat(y; precision = p)
     else
-        # asymptotic series
-        # starts to diverge at iteration i = 2^30 or 2^60
-        # final term will be < Γ(2*i+1)/(2^i * Γ(i+1)) / (2^(i+1))
-        # so good to (lgamma(2*i+1) - lgamma(i+1))/log(2) - 2*i - 1
-        #            ≈ 3.07e10 or 6.75e19 bits
-        # which is larger than the memory of the respective machines
+        # asymptotic series, DLMF 7.12.1
+        # The terms decrease while 2k+1 < 2x^2, and the smallest one is about
+        # sqrt(2)*exp(-x^2) < 2^-(p+1) since x^2 > p + 16.
         ϵ = eps(BigFloat)/4
         v = 1/(2*x*x)
         k = 1
@@ -508,41 +514,8 @@ function _erfinv(x::Float32)
     end
 end
 
-function _erfinv(x::Float16)
-    a = abs(x)
-    if a > Float16(1)
-        throw(DomainError(a, "`abs(x)` cannot be greater than 1."))
-    elseif a == Float16(1)
-        return copysign(Inf16, x)
-    else
-        # Perform calculations with `Float32`
-        x32 = Float32(x)
-        a32 = Float32(a)
-        if a32 <= 0.75f0
-            # Simpler and more accurate alternative to Table 7 in Blair et al.
-            # Ref: https://github.com/JuliaMath/SpecialFunctions.jl/pull/372#discussion_r1592832735
-            t = muladd(-6.73815f1, x32, 1f0) / muladd(-4.18798f0, x32, 4.54263f0)
-            y = copysign(muladd(0.88622695f0, x32, t), x32)
-        elseif a32 <= 0.9375f0 # Table 26 in Blair et al.
-            t = x32^2 - 0.87890625f0
-            y = x32 * @evalpoly(t, 0.10178_950f1,
-                              -0.32827_601f1) /
-                      @evalpoly(t, 0.72455_99f0,
-                              -0.33871_553f1,
-                              0.1f1)
-        else
-            # Simpler alternative to Table 47 in Blair et al.
-            # because of the reduced accuracy requirement
-            # (it turns out that this branch only covers 128 values).
-            # Note that the use of log(1-x) rather than log1p is intentional since it will be
-            # slightly faster and 1-x is exact.
-            # Ref: https://github.com/JuliaMath/SpecialFunctions.jl/pull/372#discussion_r1592710586
-            t = sqrt(-log(1-a32))
-            y = copysign(@evalpoly(t, -0.429159f0, 1.04868f0), x32)
-        end
-        return Float16(y)
-    end
-end
+_erfinv(x::Float16) = Float16(_erfinv(Float32(x)))
+
 
 function _erfinv(y::BigFloat)
     xfloat = erfinv(Float64(y))
@@ -659,24 +632,8 @@ function _erfcinv(y::Float32)
     end
 end
 
-function _erfcinv(y::Float16)
-    if y > Float16(0.0625)
-        return erfinv(Float16(1) - y)
-    elseif y <= Float16(0)
-        if y == Float16(0)
-            return Inf16
-        end
-        throw(DomainError(y, "`y` must be nonnegative."))
-    else # Table 47 in Blair et al.
-        t = 1.0f0 / sqrt(-log(Float32(y)))
-        x = @evalpoly(t, 0.98650_088f0,
-                       0.92601_777f0) /
-            (t * @evalpoly(t, 0.98424_719f0,
-                            0.10074_7432f0,
-                            0.1f0))
-        return Float16(x)
-    end
-end
+_erfcinv(y::Float16) = Float16(_erfcinv(Float32(y)))
+
 
 function _erfcinv(y::BigFloat)
     yfloat = Float64(y)
