@@ -279,6 +279,22 @@ function beta_inc_cont_fraction(a::Float64, b::Float64, x::Float64, y::Float64, 
     return ans*r
 end
 
+# Fixed-size, zero-initialized work vector for the asymptotic expansions below.
+# Unlike `zeros(N)`, it does not allocate on the heap when it does not escape (#560).
+mutable struct WorkVector{N}
+    data::NTuple{N,Float64}
+    WorkVector{N}() where {N} = new{N}(ntuple(_ -> 0.0, Val(N)))
+end
+Base.@propagate_inbounds function Base.getindex(v::WorkVector{N}, i::Int) where {N}
+    @boundscheck checkbounds(Base.OneTo(N), i)
+    return GC.@preserve v unsafe_load(Ptr{Float64}(pointer_from_objref(v)), i)
+end
+Base.@propagate_inbounds function Base.setindex!(v::WorkVector{N}, x::Float64, i::Int) where {N}
+    @boundscheck checkbounds(Base.OneTo(N), i)
+    GC.@preserve v unsafe_store!(Ptr{Float64}(pointer_from_objref(v)), x, i)
+    return v
+end
+
 @doc raw"""
     beta_inc_asymptotic_symmetric(a,b,lambda,epps)
 
@@ -297,10 +313,10 @@ See also: [`beta_inc`](@ref)
 function beta_inc_asymptotic_symmetric(a::Float64, b::Float64, lambda::Float64, epps::Float64)
     @assert a >= 15.0
     @assert b >= 15.0
-    a0 =zeros(22)
-    b0 = zeros(22)
-    c = zeros(22)
-    d = zeros(22)
+    a0 = WorkVector{22}()
+    b0 = WorkVector{22}()
+    c = WorkVector{22}()
+    d = WorkVector{22}()
     e0 = 2/sqrtπ
     e1 = 2^(-1.5)
     sm = 0.0
@@ -397,8 +413,8 @@ See also: [`beta_inc`](@ref)
 function beta_inc_asymptotic_asymmetric(a::Float64, b::Float64, x::Float64, y::Float64, w::Float64, epps::Float64)
     @assert a >= 15.0
     @assert b <= 1.0
-    c = zeros(31)
-    d = zeros(31)
+    c = WorkVector{31}()
+    d = WorkVector{31}()
     bm1 = b - 1.0
     nu = a + 0.5*bm1
     if y > 0.375

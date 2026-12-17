@@ -47,7 +47,8 @@ end
             :libmpfr, # Base.MPFR
             :version, # Base.MPFR
             Symbol("@nif"), # Base
-            (VERSION < v"1.11" ? (:depwarn,) : ())..., # Base
+            # Not yet public before Julia 1.11
+            (VERSION < v"1.11" ? (:depwarn, :OneTo, Symbol("@propagate_inbounds"), Symbol("@preserve")) : ())..., # Base, Base.GC
         ),
     ) === nothing
 
