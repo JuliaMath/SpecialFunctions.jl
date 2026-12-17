@@ -308,6 +308,17 @@ end
         @test isequal(beta_inc(6.0, 112.5, NaN), (NaN, NaN))
     end
 
+    @testset "Exactly one of a and b is zero (#579)" begin
+        # Point mass at 0 (a == 0) or at 1 (b == 0), consistent with beta_inc
+        for T in (Float16, Float32, Float64), p in (0.05, 0.5, 0.95), c in (0.5, 2.0)
+            @test beta_inc_inv(T(0), T(c), T(p)) === (T(0), T(1))
+            @test beta_inc_inv(T(c), T(0), T(p)) === (T(1), T(0))
+            @test beta_inc(T(0), T(c), first(beta_inc_inv(T(0), T(c), T(p))))[1] <= p
+            @test beta_inc(T(c), T(0), first(beta_inc_inv(T(c), T(0), T(p))))[1] >= p
+        end
+        @test_throws DomainError beta_inc_inv(0.0, 0.0, 0.5)
+    end
+
     @testset "StatsFuns#145" begin
         y = 0.92
         @test beta_inc_inv(0.01, 0.1, y)[1] ≈ 0.7803014210919872

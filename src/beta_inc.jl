@@ -979,6 +979,14 @@ function _beta_inc_inv(a::Float64, b::Float64, p::Float64, q::Float64=1-p)
         return (0.0, 1.0)
     end
 
+    # If exactly one of `a` and `b` is zero, the distribution is a point mass at 0 (`a == 0`)
+    # or at 1 (`b == 0`), consistent with `beta_inc` (the iteration below would not terminate)
+    if a == 0.0 && b != 0.0
+        return (0.0, 1.0)
+    elseif b == 0.0 && a != 0.0
+        return (1.0, 0.0)
+    end
+
     #Initial approx
     x = p
     r = sqrt(-2*log(p))
