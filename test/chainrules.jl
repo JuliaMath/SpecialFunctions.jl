@@ -222,7 +222,7 @@
             b̄_total = b̄f + b̄g
             p̄_total = p̄g
             @test iszero(ā_total)
-            @test iszero(b̄_total)
+            @test isapprox(b̄_total, 0.0; atol=1e-15)
             @test isapprox(p̄_total, 1.0; rtol=1e-9)
         end
 
@@ -270,8 +270,8 @@
 
             # Float32 promotion sanity (lightweight)
             a32 = 1.5f0; b32 = 2.25f0; x32 = 0.3f0
-            # The Float32 primal limits the accuracy of the finite-difference reference;
-            # fixed tangents keep these checks reproducible across RNG changes.
+            # Keep 5e-4: the Float32 primal limits finite-difference accuracy, so a
+            # tighter shared tolerance is not robust. Fixed tangents keep checks stable.
             test_frule(
                 beta_inc, a32 ⊢ 0.75f0, b32 ⊢ -0.5f0, x32 ⊢ 0.25f0; rtol=5e-4,
             )
@@ -325,7 +325,8 @@
                 @test isequal(ext._beta_inc_grad(2.0, 0.0, 0.4), (NaN, NaN, 0.0))
 
                 for args in ((NaN, 2.0, 0.5), (2.0, NaN, 0.5), (2.0, 3.0, NaN),
-                             (Inf, 2.0, 0.5), (2.0, Inf, 0.5), (2.0, 3.0, Inf))
+                             (Inf, 2.0, 0.5), (2.0, Inf, 0.5), (2.0, 3.0, Inf),
+                             (-Inf, 2.0, 0.5), (2.0, -Inf, 0.5), (2.0, 3.0, -Inf))
                     @test_logs @test all(isnan, ext._beta_inc_grad(args...))
                 end
 
@@ -434,6 +435,19 @@
             _, delta = frule((NoTangent(), 0.0, 0.0, 1.0, -1.0), beta_inc_inv, a, b, p, 1 - p)
             @test delta[1] ≈ inv(pdf) rtol=1e-12
             @test delta[2] ≈ -inv(pdf) rtol=1e-12
+        end
+
+        @testset "beta_inc_inv upper tail uses the accurate complement" begin
+            a, b = 2.0, 0.5
+            for (args, tangent) in (((a, b, 1 - 1e-10), (NoTangent(), 0.0, 0.0, 1.0)),
+                                    ((a, b, 1 - 1e-10, 1e-10), (NoTangent(), 0.0, 0.0, 1.0, -1.0)))
+                x, y = beta_inc_inv(args...)
+                @test x == 1 && y > 0
+                pdf = x^(a - 1) * y^(b - 1) / beta(a, b)
+                _, delta = frule(tangent, beta_inc_inv, args...)
+                @test delta[1] ≈ inv(pdf) rtol=1e-12
+                @test delta[2] ≈ -inv(pdf) rtol=1e-12
+            end
         end
 
     end

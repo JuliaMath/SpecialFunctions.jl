@@ -323,48 +323,6 @@ end
 # the auxiliary variable f, the continued-fraction coefficients a_n, b_n, and
 # their partial derivatives w.r.t. p (≡ a) and q (≡ b). See Boik & Robinson-Cox (1999).
 
-function _Kfun(logx::T, log1mx::T, p::T, q::T, logbetapq::T) where {T}
-    # K(x;p,q) = x^p (1-x)^{q-1} / (p * B(p,q)) computed in log-space for stability
-    # logx = log(x), log1mx = log(1-x), precomputed
-    return exp(p * logx + (q - 1) * log1mx - log(p) - logbetapq)
-end
-
-function _ffun(x::T, p::T, q::T) where {T}
-    # f = q x / (p (1-x)) — convenience variable appearing in CF coefficients
-    return q * x / (p * (1 - x))
-end
-
-function _dK_dp(logx::T, p::T, K::T, ψpq::T, ψp::T) where {T}
-    # ∂K/∂p using digamma identities: d/dp log B(p,q) = ψ(p) - ψ(p+q)
-    # Near x = p/(p+q), cancellation in this bracket grows like p*eps(Float64)
-    # and eventually limits the accuracy of the parameter derivative prefactor.
-    return K * (logx - inv(p) + ψpq - ψp)
-end
-
-function _dK_dq(log1mx::T, K::T, ψpq::T, ψq::T) where {T}
-    # ∂K/∂q using identical pattern
-    return K * (log1mx + ψpq - ψq)
-end
-
-function _dK_dpdq(logx::T, log1mx::T, p::T, q::T, K::T) where {T}
-    # Convenience: compute (∂K/∂p, ∂K/∂q) together with shared ψ(p+q)
-    ψ = digamma(p + q)
-    dKdp = _dK_dp(logx, p, K, ψ, digamma(p))
-    dKdq = _dK_dq(log1mx, K, ψ, digamma(q))
-    return dKdp, dKdq
-end
-
-# n=1 case
-function _nextapp1(f::T, p::T, q::T) where {T}
-    # One step of the continuant recurrences:
-    #   A_n = a_n A_{n-2} + b_n A_{n-1}
-    #   B_n = a_n B_{n-2} + b_n B_{n-1}
-    an = p * f * (q - 1) / (q * (p + 1))
-    bn = (2p*f / q + 2 + p * (1 - f)) / (p + 2)
-    An = an + bn
-    return An, bn
-end
-
 # This recurrence is evaluated four times per continued-fraction iteration. Keeping
 # the shared helper inline avoids the slowdown measured in the discussion at
 # https://github.com/JuliaMath/SpecialFunctions.jl/pull/506#discussion_r3521698360.
@@ -384,13 +342,8 @@ function _beta_inc_grad(a::Float64, b::Float64, x::Float64, y::Float64;
     # large shapes around min(a,b) = 6.8e7 (the exact thresholds are platform- and
     # tolerance-dependent). Highly imbalanced shapes can also need more than 10,000
     # approximants, e.g. (a,b,x) = (1e-6,100,1e-7).
-    # The stopping tolerance follows the original Float64 implementation.
     # Reaching the iteration ceiling without meeting the convergence test returns NaNs;
     # the warning is limited because this function is often called in loops.
-    ϵ = 1e4 * eps(Float64)
-    oneT = 1.0
-    zeroT = 0.0
-
     # Match the primal's short-circuit for invalid floating-point inputs. In
     # particular, do not spend all maxapp iterations on a recurrence of NaNs.
     if !isfinite(a) || !isfinite(b) || !isfinite(x) || !isfinite(y)
@@ -400,15 +353,15 @@ function _beta_inc_grad(a::Float64, b::Float64, x::Float64, y::Float64;
     # At either endpoint I_x is independent of a and b. The x derivative is the
     # endpoint limit of the beta density.
     if iszero(x)
-        dx = a < oneT ? Inf : isone(a) ? b : zeroT
-        return zeroT, zeroT, dx
+        dx = a < 1 ? Inf : isone(a) ? b : 0.0
+        return 0.0, 0.0, dx
     elseif iszero(y)
-        dx = b < oneT ? Inf : isone(b) ? a : zeroT
-        return zeroT, zeroT, dx
+        dx = b < 1 ? Inf : isone(b) ? a : 0.0
+        return 0.0, 0.0, dx
     elseif iszero(a) || iszero(b)
         # Parameter derivatives are undefined at degenerate shapes; the primal is
         # constant in x in the interior, hence its x derivative is zero.
-        return NaN, NaN, zeroT
+        return NaN, NaN, 0.0
     end
 
     # Precompute log(x) and log(y) once, preserving the explicit complement supplied
@@ -418,7 +371,6 @@ function _beta_inc_grad(a::Float64, b::Float64, x::Float64, y::Float64;
 
     # Precompute ∂I/∂x at original (a,b,x). Reuse the DiDonato-Morris
     # machinery from the primal to avoid cancellation for large shape parameters.
-    logbetapq = logbeta(a, b)  # Time-consuming step; symmetric in a and b.
     dx = SpecialFunctions.beta_integrand(a, b, x, y, -logx - log1mx)
 
     # Optional tail-swap for symmetry and improved CF convergence:
@@ -426,12 +378,14 @@ function _beta_inc_grad(a::Float64, b::Float64, x::Float64, y::Float64;
     swap = x > a / (a + b)
     if swap
         x₀      = y
+        y₀      = x
         p       = b
         q       = a
         logx₀   = log1mx    # log(1-x) = log(x₀)
         log1mx₀ = logx      # log(1-(1-x)) = log(x)
     else
         x₀      = x
+        y₀      = y
         p       = a
         q       = b
         logx₀   = logx
@@ -439,9 +393,11 @@ function _beta_inc_grad(a::Float64, b::Float64, x::Float64, y::Float64;
     end
 
     # Initialize CF state and derivatives.
-    K                    = _Kfun(logx₀, log1mx₀, p, q, logbetapq)
-    dK_dp_val, dK_dq_val = _dK_dpdq(logx₀, log1mx₀, p, q, K)
-    f                    = _ffun(x₀, p, q)
+    K                    = SpecialFunctions.beta_integrand(p, q, x₀, y₀, -log1mx₀) / p
+    ψpq       = digamma(p + q)
+    dK_dp_val = K * (logx₀ - inv(p) + ψpq - digamma(p))
+    dK_dq_val = K * (log1mx₀ + ψpq - digamma(q))
+    f         = q * x₀ / (p * (1 - x₀))
 
     # Precompute loop-invariant expressions (only depend on p, q, f). Although f
     # depends on both parameters, p*f = q*x₀/(1-x₀) is independent of p, and
@@ -459,66 +415,56 @@ function _beta_inc_grad(a::Float64, b::Float64, x::Float64, y::Float64;
     da1_dp  = -a1 / (p + 1)             # ∂a₁/∂p
     da1_dq  = pfq / (p + 1)             # ∂a₁/∂q, including the removable q == 1 case
 
-    # Update continuants.
-    An, Bn     = _nextapp1(f, p, q)
-    dBn_dq     = -pfq / (p + 2)
-    dBn_dp     = dBn_dq * (2 - q) / (p + 2)
-    dAn_dp     = da1_dp + dBn_dp
-    dAn_dq     = da1_dq + dBn_dq
-
-    # Form current approximant Cn=A_n/B_n and its derivatives.
-    # Guard against tiny/zero Bn to avoid NaNs/Inf in divisions. This conservative
-    # sqrt(eps) clamp sets the documented large-shape ceiling; a smaller threshold
-    # would raises it substantially but would require separate accuracy validation.
+    # Initialize the continuants before the first approximant, using the recurrence
+    # identities that also apply to n = 1.
     tiny = sqrt(eps(Float64))
+    Ixpq       = 0.0
+    dI_dp      = 0.0
+    dI_dq      = 0.0
+    dI_dp_prev = 0.0
+    dI_dq_prev = 0.0
+    App      = 1.0
+    Bpp      = 0.0
+    Ap       = 1.0
+    Bp       = 1.0
+    dApp_dp  = 0.0
+    dApp_dq  = 0.0
+    dBpp_dp  = 0.0
+    dBpp_dq  = 0.0
+    dAp_dp   = 0.0
+    dAp_dq   = 0.0
+    dBp_dp   = 0.0
+    dBp_dq   = 0.0
 
-    invBn  = abs(Bn) > tiny && isfinite(Bn) ? inv(Bn) : inv(copysign(tiny, Bn))
-    Cn     = An * invBn
-    invBn2 = invBn * invBn
-    dI_dp  = dK_dp_val * Cn + K * (invBn * dAn_dp - (An * invBn2) * dBn_dp)
-    dI_dq  = dK_dq_val * Cn + K * (invBn * dAn_dq - (An * invBn2) * dBn_dq)
-    Ixpqn  = K * Cn
-    Ixpq       = Ixpqn
-    dI_dp_prev = dI_dp
-    dI_dq_prev = dI_dq
-
-    # Shift CF state for next iteration
-    App      = oneT
-    Bpp      = oneT
-    Ap       = An
-    Bp       = Bn
-    dApp_dp  = zeroT
-    dApp_dq  = zeroT
-    dBpp_dp  = zeroT
-    dBpp_dq  = zeroT
-    dAp_dp   = dAn_dp
-    dAp_dq   = dAn_dq
-    dBp_dp   = dBn_dp
-    dBp_dq   = dBn_dq
-
-    # Main CF loop (n from 2): update continuants, scale, form current approximant Cn=A_n/B_n
+    # Main CF loop: update continuants, scale, form current approximant Cn=A_n/B_n
     #    and its derivatives to update I and ∂I/∂(p,q). Stop on relative convergence of all.
     converged = false
-    for n=2:maxapp
+    for n=1:maxapp
 
         # Continued-fraction coefficients a_n and b_n. These expressions live here
         # because they are only used at this single call site in the hot loop.
         pn = p + n
         p2n = pn + n
-        denominator_a = (p2n - 3) * (p2n - 2)^2 * (p2n - 1)
-        an = pfq2 * (n - 1) * (pn + q - 2) * (pn - 1) * (q - n) / denominator_a
+        if n == 1
+            an = a1
+            dan_p = da1_dp
+            dan_q = da1_dq
+        else
+            denominator_a = (p2n - 3) * (p2n - 2)^2 * (p2n - 1)
+            an = pfq2 * (n - 1) * (pn + q - 2) * (pn - 1) * (q - n) / denominator_a
+
+            # Partial derivatives of a_n. The q derivative is written without a
+            # division by q - n, avoiding its removable singularity for integer q.
+            dlog_an_dp = inv(p + q + n - 2) + inv(pn - 1) - inv(p2n - 3) -
+                          2 * inv(p2n - 2) - inv(p2n - 1)
+            dan_p = an * dlog_an_dp
+            dan_q = pfq2 * (n - 1) * (pn - 1) * p_plus_2q_minus_2 / denominator_a
+        end
 
         A = 2 * n^2 + 2 * (p - 1) * n
         N = pf_plus_2q * A + pq_times_p_minus_2_minus_pf
         D = q * (p2n - 2) * p2n
         bn = N / D
-
-        # Partial derivatives of a_n. The q derivative is written without a division
-        # by q - n, avoiding its removable singularity for integer q.
-        dlog_an_dp = inv(p + q + n - 2) + inv(pn - 1) - inv(p2n - 3) -
-                      2 * inv(p2n - 2) - inv(p2n - 1)
-        dan_p = an * dlog_an_dp
-        dan_q = pfq2 * (n - 1) * (pn - 1) * p_plus_2q_minus_2 / denominator_a
 
         # Partial derivatives of b_n, sharing N, D, and A between both directions.
         dN_dp = 2 * n * pf_plus_2q + q * (2 * p - 2) - q * pf
@@ -539,7 +485,7 @@ function _beta_inc_grad(a::Float64, b::Float64, x::Float64, y::Float64;
 
         # Normalize states to control growth/underflow (scale-invariant transform)
         s = maximum((abs(An), abs(Bn), abs(Ap), abs(Bp), abs(App), abs(Bpp)))
-        if isfinite(s) && s > zeroT
+        if isfinite(s) && s > 0.0
             invs     = inv(s)
             An      *= invs
             Bn      *= invs
@@ -565,21 +511,22 @@ function _beta_inc_grad(a::Float64, b::Float64, x::Float64, y::Float64;
         # Guard against tiny/zero Bn to avoid NaNs/Inf in divisions.
         invBn  = abs(Bn) > tiny && isfinite(Bn) ? inv(Bn) : inv(copysign(tiny, Bn))
         Cn     = An * invBn
-        dI_dp  = dK_dp_val * Cn + K * (dAn_dp - (An * invBn) * dBn_dp) * invBn
-        dI_dq  = dK_dq_val * Cn + K * (dAn_dq - (An * invBn) * dBn_dq) * invBn
+        dI_dp1 = dK_dp_val * Cn
+        dI_dp2 = K * (dAn_dp - Cn * dBn_dp) * invBn
+        dI_dq1 = dK_dq_val * Cn
+        dI_dq2 = K * (dAn_dq - Cn * dBn_dq) * invBn
+        dI_dp  = dI_dp1 + dI_dp2
+        dI_dq  = dI_dq1 + dI_dq2
         Ixpqn  = K * Cn
 
         # Decide convergence:
         if n >= minapp
-            # Mixed relative/absolute convergence for I, ∂I/∂p, and ∂I/∂q;
-            # the eps floor guards tiny denominators, where the test becomes absolute.
-            denomI = max(abs(Ixpqn), abs(Ixpq), eps(Float64))
-            denomp = max(abs(dI_dp), abs(dI_dp_prev), eps(Float64))
-            denomq = max(abs(dI_dq), abs(dI_dq_prev), eps(Float64))
-            rI     = (Ixpqn - Ixpq) / denomI
-            rp     = (dI_dp - dI_dp_prev) / denomp
-            rq     = (dI_dq - dI_dq_prev) / denomq
-            if -ϵ < rI < ϵ && -ϵ < rp < ϵ && -ϵ < rq < ϵ
+            # Compare derivatives against the scale of their summands, which remains
+            # meaningful when the derivative itself is small due to cancellation.
+            tol = 16 * eps(Float64)
+            if abs(Ixpqn - Ixpq) <= tol * abs(Ixpqn) &&
+               abs(dI_dp - dI_dp_prev) <= tol * (abs(dI_dp1) + abs(dI_dp2)) &&
+               abs(dI_dq - dI_dq_prev) <= tol * (abs(dI_dq1) + abs(dI_dq2))
                 converged = true
                 break
             end
@@ -650,8 +597,8 @@ ChainRulesCore.@scalar_rule(
     beta_inc_inv(a::Number, b::Number, p::Number),
     @setup(
         (_a, _b, _) = map(float, promote(a, b, p)),
-        x = first(Ω),
-        (dIa, dIb, dIx) = _beta_inc_grad(_a, _b, float(x)),
+        (x, y) = Ω,
+        (dIa, dIb, dIx) = _beta_inc_grad(_a, _b, float(x), float(y)),
         inv_dIx = inv(dIx),
         da = iszero(dIa) ? zero(dIa) : -dIa * inv_dIx,
         db = iszero(dIb) ? zero(dIb) : -dIb * inv_dIx,
@@ -665,8 +612,8 @@ ChainRulesCore.@scalar_rule(
     beta_inc_inv(a::Number, b::Number, p::Number, q::Number),
     @setup(
         (_a, _b, _, _) = map(float, promote(a, b, p, q)),
-        x = first(Ω),
-        (dIa, dIb, dIx) = _beta_inc_grad(_a, _b, float(x)),
+        (x, y) = Ω,
+        (dIa, dIb, dIx) = _beta_inc_grad(_a, _b, float(x), float(y)),
         inv_dIx = inv(dIx),
         da = iszero(dIa) ? zero(dIa) : -dIa * inv_dIx,
         db = iszero(dIb) ? zero(dIb) : -dIb * inv_dIx,
