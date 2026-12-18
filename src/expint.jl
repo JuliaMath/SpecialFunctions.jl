@@ -255,10 +255,10 @@ function En_cf(ν::Number, z::Number, niter::Int=1000)
     return zero(z), En_cf_nogamma(ν, z, niter)..., false
 end
 
-# Compute expint(ν, z₀+Δ) given start = expint(ν, z₀), as described by [Amos 1980].
+# Continue expintx from z₀ to z₀+Δ, as in [Amos 1980].
 # This is used to incrementally approach the negative real axis.
 function En_taylor(ν::Number, start::Number, z₀::Number, Δ::Number)
-    a = exp(z₀) * start
+    a = start
     k, iters = 0, 0
     asum = a
     Δ_prod_fact = -Δ
@@ -277,8 +277,8 @@ function En_taylor(ν::Number, start::Number, z₀::Number, Δ::Number)
         Δ_prod_fact *= -Δ / (k + 2)
     end
 
-    res = exp(-z₀) * asum
-    return res
+    # asum = exp(z₀) * Eν(z₀ + Δ).
+    return exp(Δ) * asum
 end
 
 # series about origin, general ν
@@ -376,14 +376,13 @@ function En_expand_origin(ν::Number, z::Number, niter::Integer)
     end
 end
 
-# can find imaginary part of E_ν(x) for x on negative real axis analytically
-# https://functions.wolfram.com/GammaBetaErf/ExpIntegralE/04/05/01/0003/
-function En_imagbranchcut(ν::Number, z::Number)
+# Half the jump across the negative real axis is πi |z|^(ν-1)/Γ(ν).
+# https://dlmf.nist.gov/8.19.E18
+function En_halfbranchcut(ν::Number, z::Number, ::Val{expscaled}) where {expscaled}
     a = real(z)
-    e1 = exp(oftype(a, π) * imag(ν))
-    e2 = Complex(cospi(real(ν)), -sinpi(real(ν)))
     lgamma, lgammasign = ν isa Real ? logabsgamma(ν) : (loggamma(ν), 1)
-    return -2 * lgammasign * e1 * π * e2 * exp((ν-1)*log(complex(a)) - lgamma) * im
+    logjump = log(oftype(a, π)) + (ν-1)*log(-a) - lgamma
+    return lgammasign * exp(expscaled ? logjump + a : logjump) * im
 end
 
 function En_safeexpmult(z, a)
@@ -459,13 +458,11 @@ function _expint(ν::Number, z::Number, niter::Int=1000, ::Val{expscaled}=Val{fa
         imstart = (imz == 0) ? abs(z)*sqrt(eps(typeof(real(z)))) : imz
         z₀ = rez + imstart*im
         g_start, cf_start, i, _ = En_cf(ν, z₀, quick_niter)
-        E_start = g_start + En_safeexpmult(-z₀, cf_start)
+        E_start = En_safeexpmult(z₀, g_start) + cf_start
         isnan(E_start) && return E_start
         if imz > 0 && i < quick_niter
             # didn't need to take any steps
-            if expscaled
-                E_start = En_safeexpmult(z₀, g_start) + cf_start
-            end
+            expscaled || (E_start = En_safeexpmult(-z₀, E_start))
             return doconj ? conj(E_start) : E_start
         end
         while i == quick_niter
@@ -473,7 +470,7 @@ function _expint(ν::Number, z::Number, niter::Int=1000, ::Val{expscaled}=Val{fa
             imstart *= 2
             z₀ = rez + imstart*im
             g_start, cf_start, i, _ = En_cf(ν, z₀, quick_niter)
-            E_start = g_start + En_safeexpmult(-z₀, cf_start)
+            E_start = En_safeexpmult(z₀, g_start) + cf_start
         end
 
         # nsteps chosen so |Δ| ≤ 0.5
@@ -487,20 +484,21 @@ function _expint(ν::Number, z::Number, niter::Int=1000, ::Val{expscaled}=Val{fa
         end
 
         En = doconj ? conj(E_start) : E_start
+        expscaled || (En = En_safeexpmult(-zorig, En))
 
         # handle branch cut
         if imz == 0
-            bc = En_imagbranchcut(ν, z)
+            halfjump = En_halfbranchcut(ν, z, Val{expscaled}())
             bit = !signbit(imag(z))
             sign = bit ? 1 : -1
             if isreal(ν)
                 # can separate real/im in case of real ν
-                En = real(En) - sign * imag(bc)/2 * im
+                En = real(En) - sign * imag(halfjump) * im
             else
-                En = bit ? En : En + bc
+                En = bit ? En : En + 2halfjump
             end
         end
-        return expscaled ? En_safeexpmult(zorig, En) : En
+        return En
     end
 end
 

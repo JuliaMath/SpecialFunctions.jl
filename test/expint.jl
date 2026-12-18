@@ -197,6 +197,15 @@ using Base.MathConstants
         end
 
         @test expintx(4, 1e300) == 1e-300
+
+        # The unscaled integral overflows here, but the scaled result is finite.
+        upper = expintx(complex(-710.0, 0.0))
+        @test upper ≅ -0.0014104400493381091 - 1.4062667921946172e-308im
+        @test expintx(complex(-710.0, -0.0)) == conj(upper)
+        @test expint(complex(-710.0)) ≅ -3.150915688206201e305 - π*im
+        @test imag(expintx(complex(-746.0))) == -nextfloat(0.0)
+        @test expintx(complex(-1000.0)) ≅ -0.0010010020060241207
+        @test expintx(2.5, -1000 + 0.125im) ≅ -0.0010025087738499670 - 1.2562829910108796e-7im
     end
 
     # issue #272: more cases with real results
