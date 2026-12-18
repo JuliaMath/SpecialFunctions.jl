@@ -487,24 +487,12 @@ function _beta_inc_grad(a::Float64, b::Float64, x::Float64, y::Float64;
         s = maximum((abs(An), abs(Bn), abs(Ap), abs(Bp), abs(App), abs(Bpp)))
         if isfinite(s) && s > 0.0
             invs     = inv(s)
-            An      *= invs
-            Bn      *= invs
-            Ap      *= invs
-            Bp      *= invs
-            App     *= invs
-            Bpp     *= invs
-            dAn_dp  *= invs
-            dBn_dp  *= invs
-            dAn_dq  *= invs
-            dBn_dq  *= invs
-            dAp_dp  *= invs
-            dBp_dp  *= invs
-            dApp_dp *= invs
-            dBpp_dp *= invs
-            dAp_dq  *= invs
-            dBp_dq  *= invs
-            dApp_dq *= invs
-            dBpp_dq *= invs
+            (An, Bn, Ap, Bp, App, Bpp) = map(v -> v * invs, (An, Bn, Ap, Bp, App, Bpp))
+            (dAn_dp, dBn_dp, dAn_dq, dBn_dq, dAp_dp, dBp_dp,
+             dApp_dp, dBpp_dp, dAp_dq, dBp_dq, dApp_dq, dBpp_dq) =
+                map(v -> v * invs,
+                    (dAn_dp, dBn_dp, dAn_dq, dBn_dq, dAp_dp, dBp_dp,
+                     dApp_dp, dBpp_dp, dAp_dq, dBp_dq, dApp_dq, dBpp_dq))
         end
 
         # Form current approximant Cn=A_n/B_n and its derivatives.
