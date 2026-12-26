@@ -26,6 +26,8 @@ Using piecewise approximation polynomial as given in [fukushima_2009](@citet).
 
 For ``m < 0``, followed by [fukushima_2015](@citet).
 
+For `BigFloat`, using the arithmetic-geometric mean, [DLMF 19.8.5](https://dlmf.nist.gov/19.8.E5).
+
 As suggested in this paper, the domain is restricted to ``(-\infty,1]``.
 """
 ellipk(m::Real) = _ellipk(float(m))
@@ -199,6 +201,8 @@ Using piecewise approximation polynomial as given in [fukushima_2015](@citet)
 
 For ``m<0``, followed by [fukushima_2015](@citet).
 
+For `BigFloat`, using the arithmetic-geometric mean, [DLMF 19.8.6](https://dlmf.nist.gov/19.8.E6).
+
 As suggested in this paper, the domain is restricted to ``(-\infty,1]``.
 """
 ellipe(m::Real) = _ellipe(float(m))
@@ -340,4 +344,39 @@ end
 # Support for Float32 and Float16
 for internalf in (:_ellipk, :_ellipe), T in (:Float16, :Float32)
     @eval $internalf(x::$T) = $T($internalf(Float64(x)))
+end
+
+# Support for BigFloat
+_ellipk(m::BigFloat) = _ellip_agm(m)[1]
+_ellipe(m::BigFloat) = _ellip_agm(m)[2]
+
+# Compute `(K(m), E(m))` with the arithmetic-geometric mean,
+# [DLMF 19.8.5](https://dlmf.nist.gov/19.8.E5) and [DLMF 19.8.6](https://dlmf.nist.gov/19.8.E6)
+function _ellip_agm(m::BigFloat)
+    isnan(m) && return BigFloat(NaN), BigFloat(NaN)
+    m == -Inf && return BigFloat(0), BigFloat(Inf)
+    m == 1 && return BigFloat(Inf), BigFloat(1)
+    m > 1 && throw(DomainError(m, "`m` must lie between -Inf and 1 ---- Domain: (-Inf,1.0]"))
+
+    p = precision(BigFloat)
+    # The subtraction in E(m) cancels about log2(abs(log(1 - m))) bits when 1 - m is very
+    # small or very large. This is less than 64 since MPFR exponents have at most 64 bits.
+    K, E = setprecision(BigFloat, p + 96) do
+        g = sqrt(1 - m)
+        a = (1 + g) / 2       # a₁
+        c = (1 - g) / 2       # c₁
+        g = sqrt(g)           # g₁
+        s = a^2               # a₁² - ∑ 2ⁿ⁻¹ cₙ², n ≥ 2
+        w = BigFloat(1)       # 2ⁿ⁻¹
+        # cₙ₊₁ = cₙ² / (4aₙ₊₁), so the terms after the last one are negligible
+        while abs(c) > a * sqrt(eps(BigFloat))
+            c = (a - g) / 2
+            a, g = (a + g) / 2, sqrt(a * g)
+            w *= 2
+            s -= w * c^2
+        end
+        k = π / (2 * a)
+        k, k * s
+    end
+    return BigFloat(K; precision = p), BigFloat(E; precision = p)
 end

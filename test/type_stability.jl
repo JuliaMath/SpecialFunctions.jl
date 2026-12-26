@@ -234,6 +234,8 @@ end
     @test @inferred(besselj0(big(1))) isa BigFloat
     @test @inferred(besselj(2, big(1))) isa BigFloat
     @test @inferred(expinti(big(2))) isa BigFloat
+    @test @inferred(ellipk(big(1)/2)) isa BigFloat
+    @test @inferred(ellipe(big(1)/2)) isa BigFloat
     @test @inferred(expint(big(2), big(3)/2)) isa BigFloat
     @test @inferred(expintx(big(2), big(3)/2)) isa BigFloat
     # `expint(x::BigFloat)` is inferred as `Union{Float64,BigFloat}`
