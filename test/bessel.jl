@@ -153,6 +153,31 @@ end
         @test besselk(-3,complex(-3)) ≈ true_k3m3
         # issue #6564
         @test besselk(1.0,0.0) == Inf
+        @testset "complex zero (issue #382)" begin
+            @testset "$f, $T" for f in (besselk, besselkx), T in (Float16, Float32, Float64)
+                for nu in (0, 1, 2, 3, 0.5, 2.5, 200)
+                    for z in (complex(T(0), T(0)), complex(T(-0.0), T(-0.0)))
+                        @test f(T(nu), z) === complex(T(Inf), T(-0.0))
+                        @test f(T(-nu), z) === complex(T(Inf), T(-0.0))
+                        @test f(T(nu), conj(z)) === complex(T(Inf), T(0.0))
+                        @test f(T(-nu), conj(z)) === complex(T(Inf), T(0.0))
+                    end
+                    @test real(f(T(nu), complex(T(0)))) == f(T(nu), T(0))
+                end
+                # same signs as just next to zero in the right half-plane
+                z = complex(T(0.01), T(0.001))
+                for w in (z, conj(z))
+                    @test sign(real(f(T(1), w))) == sign(real(f(T(1), zero(T) * w)))
+                    @test signbit(imag(f(T(1), w))) == signbit(imag(f(T(1), zero(T) * w)))
+                end
+            end
+            @test besselk(2, 0im) == Inf
+            @test besselkx(2, 0im) == Inf
+            # functions that call the same AMOS routine still throw at zero
+            @test_throws AmosException besseli(-1.5, 0.0im)
+            @test_throws AmosException bessely(1, 0.0im)
+            @test_throws AmosException hankelh1(1, 0.0im)
+        end
         @testset "Error throwing" begin
             @test_throws AmosException besselk(200,0.01)
             @test_throws DomainError besselk(3,-3)
