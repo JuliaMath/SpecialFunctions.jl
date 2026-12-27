@@ -429,9 +429,20 @@ function besseljx(nu::Float64, z::Complex{Float64})
     end
 end
 
-besselk(nu::Float64, z::Complex{Float64}) = _besselk(abs(nu), z, Int32(1))
+# `K_ν` is singular at zero and the direction of the limit depends on how zero is approached.
+# Return `Inf` like the real methods. The sign of the zero imaginary part follows the signs
+# of `real(z)` and `imag(z)`, so that `conj(besselk(nu, z)) === besselk(nu, conj(z))`.
+_besselk_zero(z::Complex{Float64}) = complex(Inf, -0.0 * real(z) * imag(z))
 
-besselkx(nu::Float64, z::Complex{Float64}) = _besselk(abs(nu), z, Int32(2))
+function besselk(nu::Float64, z::Complex{Float64})
+    iszero(z) && return _besselk_zero(z)
+    return _besselk(abs(nu), z, Int32(1))
+end
+
+function besselkx(nu::Float64, z::Complex{Float64})
+    iszero(z) && return _besselk_zero(z)
+    return _besselk(abs(nu), z, Int32(2))
+end
 
 function bessely(nu::Cint, x::Float64)
     if x < 0
