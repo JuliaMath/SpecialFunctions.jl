@@ -969,22 +969,35 @@ function beta_inc_inv(a::Real, b::Real, p::Real, q::Real)
 end
 
 function _beta_inc_inv(a::Float64, b::Float64, p::Float64, q::Float64=1-p)
-    #change tail if necessary
-    if p > 0.5
-        y, x = _beta_inc_inv(b, a, q, p)
-        return x, y
-    end
-
     if p == 0.0
         return (0.0, 1.0)
+    elseif p > 0.5 && q == 0.0
+        return (1.0, 0.0)
     end
 
+    # Solve for the smaller one of x and 1 - x: it cannot be recovered from the larger one.
+    # Which one that is depends on how p compares with the probability of [0, 1/2].
+    p_half, q_half = beta_inc(a, b, 0.5)
+    if p > 0.5 ? q < q_half : p > p_half
+        y = _beta_inc_inv_lower(b, a, q, p)
+        return (1.0 - y, y)
+    else
+        x = _beta_inc_inv_lower(a, b, p, q)
+        return (x, 1.0 - x)
+    end
+end
+
+# Solution x of I_x(a, b) = p, for x <= 1/2
+function _beta_inc_inv_lower(a::Float64, b::Float64, p::Float64, q::Float64)
     #Initial approx
-    x = p
-    r = sqrt(-2*log(p))
+    lower_tail = p <= 0.5
+    r = sqrt(-2*log(lower_tail ? p : q))
     p_approx = r - @evalpoly(r, 2.30753e+00, 0.27061e+00) / @evalpoly(r, 1.0, .99229e+00, .04481e+00)
-    fpu = floatmin(Float64)
+    if !lower_tail
+        p_approx = -p_approx
+    end
     lb = logbeta(a, b)
+    fpu = floatmin(Float64)
 
     if a > 1.0 && b > 1.0
         r = (p_approx^2 - 3.0)/6.0
@@ -998,7 +1011,7 @@ function _beta_inc_inv(a::Float64, b::Float64, p::Float64, q::Float64=1-p)
         t = 1.0/(9.0*b)
         t = r*(1.0 - t + p_approx*sqrt(t))^3
         if t <= 0.0
-            x = -expm1((log((1.0 - p)*b) + lb)/b)
+            x = -expm1((log(q*b) + lb)/b)
         else
             t = (4.0*a + r - 2.0)/t
             if t <= 1.0
@@ -1067,11 +1080,11 @@ function _beta_inc_inv(a::Float64, b::Float64, p::Float64, q::Float64=1-p)
         #check if current estimate is acceptable
         if prev <= acu || p_approx^2 <= acu
             x = tx
-            return (x, 1.0 - x)
+            return x
         end
 
         if tx == x
-            return (x, 1.0 - x)
+            return x
         end
 
         x = tx
