@@ -297,12 +297,14 @@ end
 
     @testset "Avoid NaN when p=q=1" begin
         @test first(beta_inc_inv(1.0, 1.0, 1e-21)) ≈ 1e-21
-        @test first(beta_inc_inv(1.0e30, 1.0, 0.49)) == 1.0
+        x, y = beta_inc_inv(1.0e30, 1.0, 0.49)
+        @test x == 1.0
+        @test y ≈ -log(0.49) / 1.0e30 rtol=1e-13
     end
 
     @testset "Smaller one of x and 1 - x (#578)" begin
         # I_x(a, 1) = x^a, hence x = p^(1/a)
-        for a in (0.01, 0.3, 1.0, 50.0, 1.0e6), p in (0.3, 0.7, 0.99)
+        for a in (0.01, 0.3, 1.0, 50.0, 1.0e6), p in (0.01, 0.3, 0.7, 0.99)
             xref = Float64(big(p)^(1 / big(a)))
             yref = Float64(-expm1(log(big(p)) / big(a)))
             x, y = beta_inc_inv(a, 1.0, p, 1.0 - p)
