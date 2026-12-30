@@ -969,24 +969,39 @@ function beta_inc_inv(a::Real, b::Real, p::Real, q::Real)
 end
 
 function _beta_inc_inv(a::Float64, b::Float64, p::Float64, q::Float64=1-p)
-    #change tail if necessary
-    if p > 0.5
-        y, x = _beta_inc_inv(b, a, q, p)
-        return x, y
-    end
-
     if p == 0.0
         return (0.0, 1.0)
+    elseif p > 0.5 && q == 0.0
+        return (1.0, 0.0)
     end
 
-    #Initial approx
-    x = p
-    r = sqrt(-2*log(p))
-    p_approx = r - @evalpoly(r, 2.30753e+00, 0.27061e+00) / @evalpoly(r, 1.0, .99229e+00, .04481e+00)
-    fpu = floatmin(Float64)
+    # Solve for the smaller one of x and 1 - x: it cannot be recovered from the larger one.
+    # Which one that is depends on how p compares with the probability of [0, 1/2].
+    p_half, q_half = beta_inc(a, b, 0.5)
+    if isnan(p) || isnan(p_half)
+        return (NaN, NaN)
+    end
+    d_half = p > 0.5 ? q_half - q : p - p_half
+    if d_half == 0.0
+        return (0.5, 0.5)
+    elseif d_half > 0.0
+        y = _beta_inc_inv_lower(b, a, q, p)
+        return (1.0 - y, y)
+    else
+        x = _beta_inc_inv_lower(a, b, p, q)
+        return (x, 1.0 - x)
+    end
+end
+
+# Solve I_x(a, b) = p for x, if the solution is at most 1/2
+function _beta_inc_inv_lower(a::Float64, b::Float64, p::Float64, q::Float64)
     lb = logbeta(a, b)
 
+    #Initial approx
     if a > 1.0 && b > 1.0
+        r = sqrt(-2*log(min(p, q)))
+        p_approx = r - @evalpoly(r, 2.30753e+00, 0.27061e+00) / @evalpoly(r, 1.0, .99229e+00, .04481e+00)
+        p_approx = p > 0.5 ? -p_approx : p_approx
         r = (p_approx^2 - 3.0)/6.0
         s = 1.0/(2*a - 1.0)
         t = 1.0/(2*b - 1.0)
@@ -994,88 +1009,50 @@ function _beta_inc_inv(a::Float64, b::Float64, p::Float64, q::Float64=1-p)
         w = p_approx*sqrt(h + r)/h - (t - s)*(r + 5.0/6.0 - 2.0/(3.0*h))
         x = a/(a + b*exp(w + w))
     else
-        r = 2.0*b
-        t = 1.0/(9.0*b)
-        t = r*(1.0 - t + p_approx*sqrt(t))^3
-        if t <= 0.0
-            x = -expm1((log((1.0 - p)*b) + lb)/b)
-        else
-            t = (4.0*a + r - 2.0)/t
-            if t <= 1.0
-                x = exp((log(p*a) + lb)/a)
-            else
-                x = 1.0 - 2.0/(t + 1.0)
-            end
-        end
+        # leading term of the power series, I_x(a, b) = x^a / (a B(a, b)) * (1 + O(x))
+        x = exp(((p > 0.5 ? log1p(-q) : log(p)) + log(a) + lb)/a)
     end
 
-    #solve x using modified newton-raphson iteration
-
-    r = 1.0 - a
-    t = 1.0 - b
-    p_approx_prev = 0.0
-    sq = 1.0
-    prev = 1.0
-
-    x = clamp(x, 0.0001, 0.9999)
-
-    # This first argument was proposed in
-    #
-    # K. J. Berry, P. W. Mielke, Jr and G. W. Cran (1990).
-    # Algorithm AS R83: A Remark on Algorithm AS 109: Inverse of the
-    #   Incomplete Beta Function Ratio.
-    # Journal of the Royal Statistical Society.
-    # Series C (Applied Statistics), 39(2), 309–310. doi:10.2307/2347779
-    #
-    # but the last term has been changed from 13 to 34 since the
-    # the original article
-    #
-    # Majumder, K. L., & Bhattacharjee, G. P. (1973).
-    # Algorithm as 64: Inverse of the incomplete beta function ratio.
-    # Journal of the Royal Statistical Society.
-    # Series C (Applied Statistics), 22(3), 411-414.
-    #
-    # argues that the iex value should be set to -2r - 2 where r is the
-    # required number of accurate digits.
-    #
-    # The idea with the -5.0/a^2 - 1.0/p^0.2 - 34.0 correction is to
-    # use -2r - 2 (for 16 digits) for large values of a and p but use
-    # a much smaller tolerance for small values of a and p.
-    iex = -5.0/a^2 - 1.0/p^0.2 - 34.0
-    acu = max(exp10(iex), 10 * fpu) # 10 * fpu instead of fpu avoids hangs for small values
-
-    #iterate
+    # Newton iteration, safeguarded by a bracket [lo, hi] of the solution
+    lo = floatmin(Float64)
+    hi = 0.5
+    x = x > lo ? min(x, hi) : lo # lo if x is NaN, which happens for a = 0
+    mean = a/(a + b)
     while true
-        p_approx = beta_inc(a, b, x)[1]
-        xin = x
-        p_approx = (p_approx - p)*min(
-            floatmax(),
-            exp(lb + LogExpFunctions.xlogy(r, xin) + LogExpFunctions.xlog1py(t, -xin))
-        )
-
-        if p_approx * p_approx_prev <= 0.0
-            prev = max(sq, fpu)
+        px, qx = beta_inc(a, b, x)
+        # the difference of the smaller probabilities is the accurate one
+        d = p > 0.5 ? q - qx : px - p
+        if d == 0.0
+            return x
+        elseif d > 0.0
+            if x == floatmin(Float64)
+                return 0.0 # underflow
+            end
+            hi = x
+        else
+            lo = x
         end
 
-        adj = p_approx
-        tx = x - adj
-        while prev <= (sq = adj^2) || tx < 0.0 || tx > 1.0
-            adj /= 3.0
-            tx = x - adj
+        # log(I_x) is almost linear in log(x) in the lower tail,
+        # and log(1 - I_x) is almost linear in x in the upper tail
+        xf = beta_integrand(a, b, x, 1.0 - x)/(1.0 - x) # x * density at x
+        if x < mean
+            xnew = x*exp(-log1p(d/p)*px/xf)
+        else
+            xnew = x*(1.0 + log1p(-d/q)*qx/xf)
         end
 
-        #check if current estimate is acceptable
-        if prev <= acu || p_approx^2 <= acu
-            x = tx
-            return (x, 1.0 - x)
+        # quadratic convergence: the error of xnew is of the order of the square of this step,
+        # measured in units of the width of the distribution
+        if abs(xnew - x) <= 1.0e-10*x/sqrt(1.0 + a)
+            return xnew
+        elseif !(lo < xnew < hi)
+            xnew = sqrt(lo)*sqrt(hi)
+            if !(lo < xnew < hi)
+                return x
+            end
         end
-
-        if tx == x
-            return (x, 1.0 - x)
-        end
-
-        x = tx
-        p_approx_prev = p_approx
+        x = xnew
     end
 end
 
