@@ -316,6 +316,12 @@ end
         end
     end
 
+    @testset "NaN and underflow" begin
+        @test all(isnan, beta_inc_inv(1.0, 2.0, NaN))
+        @test beta_inc_inv(1.0e-3, 1.0, 0.1) == (0.0, 1.0) # 0.1^1000
+        @test beta_inc_inv(1.0, 1.0e-3, 0.9, 0.1) == (1.0, 0.0)
+    end
+
     @testset "Avoid infinite loops" begin
         # See https://github.com/JuliaStats/StatsFuns.jl/issues/133#issuecomment-1069602721
         y = 2.0e-280
