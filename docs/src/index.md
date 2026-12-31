@@ -3,7 +3,8 @@
 [`SpecialFunctions.jl`](https://github.com/JuliaMath/SpecialFunctions.jl/)
 provides a comprehensive collection of special functions based on the
 [OpenSpecFun](https://github.com/JuliaLang/openspecfun) and
-[OpenLibm](https://github.com/JuliaLang/openlibm) libraries.
+[OpenLibm](https://github.com/JuliaLang/openlibm) libraries. The error functions are provided by
+[ErrorFunctions.jl](https://github.com/JuliaMath/ErrorFunctions.jl).
 
 Special mathematical functions in Julia, include Bessel, Hankel,
 Airy, error, Dawson, exponential (or sine and cosine) integrals, eta,

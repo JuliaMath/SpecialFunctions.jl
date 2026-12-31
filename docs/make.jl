@@ -1,4 +1,4 @@
-using SpecialFunctions, Documenter
+using SpecialFunctions, ErrorFunctions, Documenter
 using DocumenterCitations
 
 # `using SpecialFunctions` for all doctests
@@ -9,7 +9,7 @@ bib = CitationBibliography(
        style = :authoryear,
 )
 
-makedocs(modules=[SpecialFunctions],
+makedocs(modules=[SpecialFunctions, ErrorFunctions],
          sitename="SpecialFunctions.jl",
          authors="Jeff Bezanson, Stefan Karpinski, Viral B. Shah, et al.",
          format = Documenter.HTML(; assets = String[]),

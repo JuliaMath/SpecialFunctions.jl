@@ -3,7 +3,7 @@ module SpecialFunctionsChainRulesCoreExt
 using SpecialFunctions
 using ChainRulesCore: ChainRulesCore
 
-using SpecialFunctions: sqrtπ, invπ
+using SpecialFunctions: invπ
 
 const BESSEL_ORDER_INFO = """
 derivatives of Bessel functions with respect to the order are not implemented currently:
@@ -38,19 +38,7 @@ ChainRulesCore.@scalar_rule(
     bessely1(x),
     (bessely0(x) - bessely(2, x)) / 2,
 )
-ChainRulesCore.@scalar_rule(dawson(x), 1 - (2 * x * Ω))
 ChainRulesCore.@scalar_rule(digamma(x), trigamma(x))
-
-# TODO: use `invsqrtπ` if it is added to IrrationalConstants
-ChainRulesCore.@scalar_rule(erf(x), (2 * exp(-x^2)) / sqrtπ)
-ChainRulesCore.@scalar_rule(erf(x, y), (- (2 * exp(-x^2)) / sqrtπ, (2 * exp(-y^2)) / sqrtπ))
-ChainRulesCore.@scalar_rule(erfc(x), - (2 * exp(-x^2)) / sqrtπ)
-ChainRulesCore.@scalar_rule(logerfc(x), - (2 * exp(-x^2 - Ω)) / sqrtπ)
-ChainRulesCore.@scalar_rule(erfcinv(x), - (sqrtπ * (exp(Ω^2) / 2)))
-ChainRulesCore.@scalar_rule(erfcx(x), 2 * (x * Ω - inv(oftype(Ω, sqrtπ))))
-ChainRulesCore.@scalar_rule(logerfcx(x), 2 * (x - exp(-Ω) / sqrtπ))
-ChainRulesCore.@scalar_rule(erfi(x), (2 * exp(x^2)) / sqrtπ)
-ChainRulesCore.@scalar_rule(erfinv(x), sqrtπ * (exp(Ω^2) / 2))
 
 ChainRulesCore.@scalar_rule(gamma(x), Ω * digamma(x))
 ChainRulesCore.@scalar_rule(

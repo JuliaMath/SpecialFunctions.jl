@@ -163,11 +163,11 @@
         @test logerfc(BigFloat(1000, precision=100)) ≈ -1.0000074801207219e6 rtol=2*eps(Float64)
         @test isnan(logerfc(BigFloat(NaN)))
 
-        @test_throws MethodError erfi(big(1.0))
+        @test erfi(big(1.0)) ≈ 1.6504257587975428760 rtol=2*eps()
 
-        @test_throws MethodError dawson(BigFloat(1))
+        @test dawson(BigFloat(1)) ≈ 0.53807950691276841914 rtol=2*eps()
 
-        @test_throws MethodError faddeeva(BigFloat(1))
+        @test faddeeva(BigFloat(1)) ≈ 0.36787944117144233402+0.60715770584139372446im rtol=2*eps()
 
         for y in (big"1e-1000", big"1e-60", big"0.1", big"0.5", big"1.0", 1+big"1e-50", big"1.2", 2-big"1e-50")
             @test erfc(erfcinv(y)) ≈ y

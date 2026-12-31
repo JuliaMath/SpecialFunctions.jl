@@ -7,11 +7,23 @@ using IrrationalConstants:
     sqrt2π,
     invπ,
     inv2π,
-    invsqrt2,
     invsqrt2π,
     logtwo,
     logπ,
     log2π
+
+using ErrorFunctions:
+    dawson,
+    erf,
+    erfc,
+    erfcinv,
+    erfcx,
+    erfi,
+    erfinv,
+    faddeeva,
+    logerf,
+    logerfc,
+    logerfcx
 
 import LogExpFunctions
 
@@ -93,7 +105,6 @@ export
     lbinomial
 
 include("bessel.jl")
-include("erf.jl")
 include("ellip.jl")
 include("expint.jl")
 include("sincosint.jl")
@@ -105,8 +116,7 @@ include("betanc.jl")
 include("beta_inc.jl")
 include("deprecated.jl")
 
-for f in (:digamma, :erf, :erfc, :erfcinv, :erfcx, :erfi, :erfinv, :logerfc, :logerfcx,
-          :eta, :gamma, :invdigamma, :logfactorial, :lgamma, :trigamma, :ellipk, :ellipe)
+for f in (:digamma, :eta, :gamma, :invdigamma, :logfactorial, :lgamma, :trigamma, :ellipk, :ellipe)
     @eval $(f)(::Missing) = missing
 end
 for f in (:beta, :lbeta)
